@@ -28,11 +28,7 @@
             <h1>Waiver, Agreement and Release Form</h1>
             <p>Please read carefully and sign on the reverse side of this form.</p>
             
-            <!-- Policy Image Modal Trigger -->
-            <div class="policy-image-container">
-                <img src="assets/logo.png" alt="BestBuddies Pet Grooming Policy" class="policy-image" id="policyImageTrigger">
-                <p class="image-caption">Click to view Important Booking Policy</p>
-            </div>
+
         </div>
 
         <form id="waiverForm" class="waiver-form">
@@ -168,36 +164,7 @@
                 </div>
             </section>
 
-            <!-- Signature Section -->
-            <section class="form-section signature-section">
-                <div class="signature-content">
-                    <label class="agreement-checkbox">
-                        <input type="checkbox" id="agreePolicy" name="agreePolicy" required>
-                        <span>I acknowledge and agree with BestBuddies Pet Shop's rules and regulations.</span>
-                    </label>
-                </div>
-            </section>
-
-            <!-- Form Actions -->
-            <div class="form-actions">
-                <button type="submit" class="btn-primary">Submit Agreement</button>
-                <button type="reset" class="btn-secondary">Clear Form</button>
-            </div>
         </form>
-    </div>
-
-    <!-- Policy Modal -->
-    <div id="policyModal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>Important Booking Policy</h2>
-                <span class="close" id="closeModal">&times;</span>
-            </div>
-            <div class="modal-body">
-                <p>No refunds for missed bookings. Rescheduling requires a new booking. Need to lift a ban? Visit the store with your receipt or email</p>
-                <p><strong>BestBuddies@gmail.com</strong></p>
-            </div>
-        </div>
     </div>
 
     <footer class="footer">
@@ -211,44 +178,10 @@
     </footer>
 
     <script type="module" src="js/firebase-config.js"></script>
+    <script type="module" src="js/firebase-db.js"></script>
     <script src="js/main.js"></script>
     <script src="js/custom-alert.js"></script>
+    <script type="module" src="js/auth.js"></script>
     
-    <!-- Policy Modal Script -->
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const modal = document.getElementById('policyModal');
-            const trigger = document.getElementById('policyImageTrigger');
-            const closeBtn = document.getElementById('closeModal');
-
-            // Open modal when image is clicked
-            trigger.addEventListener('click', function() {
-                modal.style.display = 'block';
-                document.body.style.overflow = 'hidden'; // Prevent background scrolling
-            });
-
-            // Close modal when X is clicked
-            closeBtn.addEventListener('click', function() {
-                modal.style.display = 'none';
-                document.body.style.overflow = 'auto'; // Restore scrolling
-            });
-
-            // Close modal when clicking outside of it
-            window.addEventListener('click', function(event) {
-                if (event.target === modal) {
-                    modal.style.display = 'none';
-                    document.body.style.overflow = 'auto'; // Restore scrolling
-                }
-            });
-
-            // Close modal with Escape key
-            document.addEventListener('keydown', function(event) {
-                if (event.key === 'Escape' && modal.style.display === 'block') {
-                    modal.style.display = 'none';
-                    document.body.style.overflow = 'auto'; // Restore scrolling
-                }
-            });
-        });
-    </script>
 </body>
 </html>

@@ -9,7 +9,7 @@
   gap: 2rem;
 }
 
-/* Sidebar Styling */
+/* Sidebar Styling - Sticky */
 .sidebar {
   background: var(--white);
   border-radius: var(--radius);
@@ -18,6 +18,28 @@
   height: fit-content;
   position: sticky;
   top: 100px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+/* Black & White Striped Table Theme */
+.table-striped thead tr {
+  background: var(--gray-900);
+  color: white;
+}
+
+.table-striped tbody tr:nth-child(odd) {
+  background: white;
+}
+
+.table-striped tbody tr:nth-child(even) {
+  background: var(--gray-100);
+}
+
+.table-striped th,
+.table-striped td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--gray-300);
 }
 
 .stats-grid .stat-card {

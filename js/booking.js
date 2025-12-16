@@ -113,14 +113,17 @@ function updateAgeDropdownOptions() {
 
 // Initialize booking page
 async function initBooking() {
+  console.log('[initBooking] Starting booking page initialization...');
   try {
     // ensure packages resolved before any computeBookingCost / updateSummary calls
     if (typeof ensurePackagesLoaded === 'function') {
       await ensurePackagesLoaded();
+      console.log('[initBooking] Packages loaded successfully');
     } else if (typeof getPackages === 'function') {
       // fallback: await getPackages if it returns a Promise
       const pk = getPackages();
       if (pk && typeof pk.then === 'function') await pk;
+      console.log('[initBooking] Packages loaded via getPackages fallback');
     }
 
     // Restore booking data and step from sessionStorage if returning from auth
@@ -328,12 +331,37 @@ function setupBookingListeners() {
   // Form inputs - use centralized event system
   setupFormInputsWithStateSync();
 
+  // Save Profile Toggle - show only for logged in users
+  const saveProfileSection = document.getElementById('saveProfileSection');
   const saveProfileToggle = document.getElementById('saveProfileToggle');
+  
+  // Check if user is logged in and show/hide save profile section
+  (async () => {
+    try {
+      const user = typeof getCurrentUser === 'function' ? await getCurrentUser() : null;
+      if (user && saveProfileSection) {
+        saveProfileSection.style.display = 'block';
+        console.log('[SaveProfile] User logged in, showing save profile toggle');
+      } else if (saveProfileSection) {
+        saveProfileSection.style.display = 'none';
+        console.log('[SaveProfile] User not logged in, hiding save profile toggle');
+      }
+    } catch (e) {
+      console.warn('[SaveProfile] Could not check user status:', e);
+    }
+  })();
+  
+  // Setup save profile toggle listener
   if (saveProfileToggle) {
     bookingData.saveProfile = saveProfileToggle.checked;
     saveProfileToggle.addEventListener('change', () => {
       bookingData.saveProfile = saveProfileToggle.checked;
+      console.log('[SaveProfile] Toggle changed:', bookingData.saveProfile);
+      saveBookingDataToSession();
     });
+  } else {
+    // Default to true if toggle not found
+    bookingData.saveProfile = true;
   }
 
   const loadProfileBtn = document.getElementById('loadProfileBtn');
@@ -464,10 +492,16 @@ function setupFormInputsWithStateSync() {
       if (this.checked) {
         // Update bookingData
         bookingData.petWeight = this.value;
+        console.log('[Weight] Selected:', this.value);
         
         // Trigger UI updates
         updateSummary();
         enableNextButton();
+        
+        // Re-render single service configurator to update prices based on weight
+        if (isSingleServicePackage()) {
+          renderSingleServiceConfigurator();
+        }
         updateSingleServicePriceLabels();
         
         // Auto-save to session
@@ -476,7 +510,47 @@ function setupFormInputsWithStateSync() {
     });
   });
   
-  // Vaccination status
+  // Vaccination status with mutual exclusion
+  const vaccAntiRabies = document.getElementById('vaccAntiRabies');
+  const vaccAntiParvo = document.getElementById('vaccAntiParvo');
+  const vaccNotVaccinated = document.getElementById('vaccNotVaccinated');
+  
+  // Setup mutual exclusion for vaccination checkboxes
+  if (vaccAntiRabies) {
+    vaccAntiRabies.addEventListener('change', function() {
+      if (this.checked && vaccNotVaccinated) {
+        vaccNotVaccinated.checked = false;
+        console.log('[Vaccination] Anti-Rabies selected, unchecking Not Vaccinated');
+      }
+      updateSummary();
+      saveBookingDataToSession();
+    });
+  }
+  
+  if (vaccAntiParvo) {
+    vaccAntiParvo.addEventListener('change', function() {
+      if (this.checked && vaccNotVaccinated) {
+        vaccNotVaccinated.checked = false;
+        console.log('[Vaccination] Anti-Parvo selected, unchecking Not Vaccinated');
+      }
+      updateSummary();
+      saveBookingDataToSession();
+    });
+  }
+  
+  if (vaccNotVaccinated) {
+    vaccNotVaccinated.addEventListener('change', function() {
+      if (this.checked) {
+        if (vaccAntiRabies) vaccAntiRabies.checked = false;
+        if (vaccAntiParvo) vaccAntiParvo.checked = false;
+        console.log('[Vaccination] Not Vaccinated selected, unchecking all vaccines');
+      }
+      updateSummary();
+      saveBookingDataToSession();
+    });
+  }
+  
+  // Legacy vaccination status radio buttons (if present)
   document.querySelectorAll('input[name="vaccinationStatus"]').forEach(radio => {
     radio.addEventListener('change', function () {
       if (this.checked) {
@@ -862,6 +936,11 @@ function prevStep() {
 
 // Validate step
 function validateStep(step) {
+  console.log('[validateStep] Validating step:', step, 'bookingData:', JSON.stringify(bookingData, null, 2));
+  
+  // Sync form values to bookingData before validation (dual-source validation)
+  syncFormToBookingData();
+  
   switch (step) {
     case 1:
       // Policy agreement step
@@ -878,13 +957,38 @@ function validateStep(step) {
       }
       break;
     case 3:
+      // Smart package detection - check DOM if bookingData is empty
+      if (!bookingData.packageId) {
+        const selectedPackageCard = document.querySelector('.package-card.selected');
+        if (selectedPackageCard && selectedPackageCard.dataset.packageId) {
+          bookingData.packageId = selectedPackageCard.dataset.packageId;
+          console.log('[validateStep] Auto-detected package from DOM:', bookingData.packageId);
+        }
+      }
+      
       if (!bookingData.packageId) {
         customAlert.warning('Missing Information', 'Please select a package');
         return false;
       }
-      if (bookingData.packageId === SINGLE_SERVICE_PACKAGE_ID && bookingData.singleServices.length === 0) {
-        customAlert.warning('Missing Information', 'Select at least one single service option.');
-        return false;
+      
+      // Single service validation
+      if (bookingData.packageId === SINGLE_SERVICE_PACKAGE_ID) {
+        // Check DOM for selected single services if bookingData is empty
+        if (bookingData.singleServices.length === 0) {
+          const checkedServices = document.querySelectorAll('[data-single-service]:checked');
+          checkedServices.forEach(input => {
+            const serviceId = input.dataset.singleService;
+            if (serviceId && !bookingData.singleServices.includes(serviceId)) {
+              bookingData.singleServices.push(serviceId);
+            }
+          });
+          console.log('[validateStep] Auto-detected single services from DOM:', bookingData.singleServices);
+        }
+        
+        if (bookingData.singleServices.length === 0) {
+          customAlert.warning('Missing Information', 'Select at least one single service option.');
+          return false;
+        }
       }
       break;
     case 4:
@@ -904,40 +1008,82 @@ function validateStep(step) {
       }
       break;
     case 5:
-      if (!bookingData.ownerName.trim()) {
+      // Dual-source validation: check both bookingData and DOM
+      const ownerNameValue = bookingData.ownerName?.trim() || document.getElementById('ownerName')?.value?.trim() || '';
+      const contactNumberValue = bookingData.contactNumber?.trim() || document.getElementById('contactNumber')?.value?.trim() || '';
+      const petNameValue = bookingData.petName?.trim() || document.getElementById('petName')?.value?.trim() || '';
+      
+      console.log('[validateStep] Step 5 values - ownerName:', ownerNameValue, 'contactNumber:', contactNumberValue, 'petName:', petNameValue);
+      
+      if (!ownerNameValue) {
         customAlert.warning('Missing Information', 'Please enter the owner name');
         return false;
       }
-      if (!bookingData.contactNumber.trim()) {
+      if (!contactNumberValue) {
         customAlert.warning('Missing Information', 'Please enter a contact number');
         return false;
       }
-      // Validate phone number format
-      const phone = bookingData.contactNumber.replace(/\s/g, '');
+      // Validate phone number format (11-digit Philippine number)
+      const phone = contactNumberValue.replace(/\s/g, '');
       if (!/^(\+63|0)[0-9]{10}$/.test(phone)) {
         customAlert.warning('Invalid Input', 'Please enter a valid 11-digit phone number (e.g., 09662233605 or +63 9662233605)');
         return false;
       }
-      if (!bookingData.petName.trim()) {
+      if (!petNameValue) {
         customAlert.warning('Missing Information', "Please enter your pet's name");
         return false;
       }
-      // Validate vaccinations
+      
+      // Strict vaccination validation with mutual exclusion
       const antiRabies = document.getElementById('vaccAntiRabies');
       const antiParvo = document.getElementById('vaccAntiParvo');
       const notVaccinated = document.getElementById('vaccNotVaccinated');
+      
+      const isVaccinated = antiRabies?.checked || antiParvo?.checked;
+      const isNotVaccinated = notVaccinated?.checked;
+      
+      console.log('[validateStep] Vaccination status - antiRabies:', antiRabies?.checked, 'antiParvo:', antiParvo?.checked, 'notVaccinated:', notVaccinated?.checked);
 
-      if (notVaccinated?.checked) {
+      // Check for mutual exclusion violation
+      if (isVaccinated && isNotVaccinated) {
+        customAlert.warning('Invalid Selection', 'You cannot select both vaccinated and not vaccinated. Please choose one option.');
+        return false;
+      }
+      
+      // Check if not vaccinated is selected
+      if (isNotVaccinated) {
         customAlert.warning('Vaccination Required', 'Your pet must be vaccinated to book an appointment. Please contact us once your pet has received the necessary vaccinations.');
         return false;
       }
-      if (!antiRabies?.checked && !antiParvo?.checked) {
-        customAlert.warning('Vaccination Status', "Please confirm your pet's vaccination status. Select at least one vaccine or mark as not vaccinated.");
+      
+      // Check if no vaccination status is selected
+      if (!isVaccinated && !isNotVaccinated) {
+        customAlert.warning('Vaccination Status Required', "Please confirm your pet's vaccination status. Select at least one vaccine or mark as not vaccinated.");
         return false;
       }
       break;
   }
   return true;
+}
+
+// Sync form values to bookingData (dual-source validation helper)
+function syncFormToBookingData() {
+  const fields = ['ownerName', 'contactNumber', 'ownerAddress', 'petName', 'petBreed', 'petAge', 'medicalNotes', 'vaccinationNotes', 'bookingNotes'];
+  
+  fields.forEach(field => {
+    const el = document.getElementById(field);
+    if (el && el.value) {
+      bookingData[field] = el.value.trim();
+    }
+  });
+  
+  // Sync weight from radio buttons
+  const selectedWeight = document.querySelector('input[name="petWeight"]:checked');
+  if (selectedWeight) {
+    bookingData.petWeight = selectedWeight.value;
+  }
+  
+  console.log('[syncFormToBookingData] Synced bookingData:', JSON.stringify(bookingData, null, 2));
 }
 
 // Select pet type
@@ -1039,18 +1185,29 @@ function renderSingleServiceConfigurator() {
 
   optionsContainer.innerHTML = optionEntries.map(option => {
     const checked = bookingData.singleServices.includes(option.id);
-    // Get price range from tiers
+    // Get price based on weight selection - show total instead of range when weight is selected
     const tiers = option.tiers || {};
     const smallPrice = tiers.small?.price || 0;
     const largePrice = tiers.large?.price || 0;
-    const priceRange = smallPrice && largePrice ? `₱${smallPrice} - ₱${largePrice}` : '';
+    
+    let priceDisplay = '';
+    if (bookingData.petWeight) {
+      // Weight is selected - show the specific price for that weight
+      const category = getWeightCategoryForDisplay(bookingData.petWeight);
+      const specificPrice = category === 'large' ? largePrice : smallPrice;
+      priceDisplay = specificPrice ? `₱${specificPrice}` : '';
+      console.log('[SingleService] Weight selected:', bookingData.petWeight, 'Category:', category, 'Price:', specificPrice);
+    } else {
+      // No weight selected - show price range
+      priceDisplay = smallPrice && largePrice ? `₱${smallPrice} - ₱${largePrice}` : '';
+    }
     
     return `
       <label class="addon-chip single-service-chip ${checked ? 'selected' : ''}" style="display: flex; align-items: center; gap: 0.75rem; padding: 1rem; border: 2px solid ${checked ? 'var(--primary)' : 'var(--gray-300)'}; border-radius: 0.5rem; cursor: pointer; transition: all 0.2s ease;">
         <input type="checkbox" ${checked ? 'checked' : ''} data-single-service="${option.id}" style="width: 1.25rem; height: 1.25rem;">
         <div style="flex: 1;">
           <div style="font-weight:600; font-size: 1rem;">${escapeHtml(option.label)}</div>
-          <div style="font-size: 0.9rem; color: #2e7d32; font-weight: 600; margin-top: 0.25rem;">${priceRange}</div>
+          <div style="font-size: 0.9rem; color: #2e7d32; font-weight: 600; margin-top: 0.25rem;">${priceDisplay}</div>
           <div class="price-hint" data-price-label="${option.id}" style="font-size:0.8rem; color: var(--gray-500); margin-top: 0.25rem;">
             ${bookingData.petWeight ? '' : '(Price varies by weight)'}
           </div>
@@ -1066,6 +1223,18 @@ function renderSingleServiceConfigurator() {
   });
 
   updateSingleServicePriceLabels();
+}
+
+// Helper function to determine weight category for single service pricing
+function getWeightCategoryForDisplay(weightLabel) {
+  if (!weightLabel) return 'small';
+  const lower = weightLabel.toLowerCase();
+  // Extract numeric value from weight label
+  const match = lower.match(/(\d+(?:\.\d+)?)/);
+  if (!match) return 'small';
+  const numeric = parseFloat(match[1]);
+  // 15kg and above is "large", below is "small"
+  return numeric >= 15 ? 'large' : 'small';
 }
 
 function toggleSingleServiceOption(serviceId, enabled) {
@@ -1703,13 +1872,20 @@ function enableNextButton() {
 
 // Submit booking
 async function submitBooking(event) {
+  console.log('[submitBooking] Starting booking submission...');
   try {
     if (event && typeof event.preventDefault === 'function') event.preventDefault();
 
+    // Sync form data before validation
+    syncFormToBookingData();
+    console.log('[submitBooking] Form data synced, bookingData:', JSON.stringify(bookingData, null, 2));
+
     // Validate final step fields
     if (!validateStep(5)) {
+      console.log('[submitBooking] Validation failed for step 5');
       return;
     }
+    console.log('[submitBooking] Validation passed');
 
     // Show loading overlay
     if (typeof showLoadingOverlay === 'function') {
@@ -1896,6 +2072,14 @@ async function submitBooking(event) {
       sessionStorage.removeItem('editingBookingId');
 
       sessionStorage.setItem('lastBooking', JSON.stringify(booking));
+      
+      // Check if booking came from admin walk-in and save source
+      const urlParams = new URLSearchParams(window.location.search);
+      const source = urlParams.get('source');
+      if (source === 'admin') {
+        sessionStorage.setItem('bookingSource', 'admin');
+      }
+      
       redirect('booking-success.html');
       return;
     }
@@ -1919,6 +2103,13 @@ async function submitBooking(event) {
 
     // Store booking in session for success page
     sessionStorage.setItem('lastBooking', JSON.stringify(booking));
+
+    // Check if booking came from admin walk-in and save source
+    const urlParams = new URLSearchParams(window.location.search);
+    const source = urlParams.get('source');
+    if (source === 'admin') {
+      sessionStorage.setItem('bookingSource', 'admin');
+    }
 
     // Redirect to success page
     redirect('booking-success.html');

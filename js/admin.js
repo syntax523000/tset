@@ -160,7 +160,8 @@ function extractPreferredCut(notes) {
 
 /**
  * Generate price breakdown HTML for admin view
- * Uses unified system: Total Amount = Subtotal - Booking Fee (MINUS!)
+ * For PENDING bookings: Show only Total Amount (no Package/Subtotal breakdown since no add-ons yet)
+ * For CONFIRMED/IN PROGRESS/COMPLETED: Show full breakdown with Package, Add-ons, Subtotal
  * 
  * @param {Object} booking - Booking object
  * @param {Object} pkg - Package object (optional)
@@ -187,8 +188,15 @@ function generatePriceBreakdown(booking, pkg = null) {
   // Get booking fee
   const bookingFee = booking.cost?.bookingFee || 0;
 
-  // Total Amount = Subtotal - Booking Fee (MINUS, not plus!)
-  const totalAmount = Math.max(0, subtotal - bookingFee);
+  // Check if status allows add-ons (confirmed, in progress) - show full breakdown
+  const statusLower = (booking.status || '').toLowerCase();
+  const canAddAddons = ['confirmed', 'in progress', 'inprogress'].includes(statusLower);
+  const isPaidStatus = ['confirmed', 'completed', 'in progress', 'inprogress'].includes(statusLower);
+  
+  // Total Amount calculation:
+  // - For PENDING: Show full subtotal (customer hasn't paid booking fee yet)
+  // - For CONFIRMED/IN PROGRESS/COMPLETED: Show subtotal minus booking fee (already paid)
+  const totalAmount = isPaidStatus ? Math.max(0, subtotal - bookingFee) : subtotal;
 
   // Build add-ons list HTML
   let addOnsListHtml = '';
@@ -200,7 +208,21 @@ function generatePriceBreakdown(booking, pkg = null) {
     ).join('');
   }
 
-  // Generate breakdown HTML
+  // For PENDING status: Show only Total Amount (simplified view)
+  if (!canAddAddons && statusLower === 'pending') {
+    return `
+      <div class="price-breakdown" style="background: var(--gray-50); padding: 1rem; border-radius: var(--radius-sm); margin: 1rem 0; border: 1px solid var(--gray-200);">
+        <h4 style="margin-top: 0; margin-bottom: 0.75rem; color: var(--gray-900);">Price Breakdown</h4>
+        
+        <div style="display: flex; justify-content: space-between; padding: 0.75rem 1rem; margin: 0 -1rem -1rem -1rem; background: #e8f5e9; border-radius: 0 0 var(--radius-sm) var(--radius-sm);">
+          <span style="font-weight: 700; color: #2e7d32; font-size: 1.05rem;">Total Amount</span>
+          <span style="font-weight: 700; color: #2e7d32; font-size: 1.1rem;">${formatCurrency(totalAmount)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  // For CONFIRMED/IN PROGRESS/COMPLETED: Show full breakdown with Package, Add-ons, Subtotal
   let html = `
     <div class="price-breakdown" style="background: var(--gray-50); padding: 1rem; border-radius: var(--radius-sm); margin: 1rem 0; border: 1px solid var(--gray-200);">
       <h4 style="margin-top: 0; margin-bottom: 0.75rem; color: var(--gray-900);">Price Breakdown</h4>
@@ -221,13 +243,12 @@ function generatePriceBreakdown(booking, pkg = null) {
       ` : ''}
       
       <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 2px solid var(--gray-400); font-weight: 600;">
-        <span>Subtotal</span>
-        <span>${formatCurrency(subtotal)}</span>
+       
       </div>
       
-      ${bookingFee > 0 ? `
-        <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--gray-300); color: var(--danger, #dc3545);">
-          <span style="font-weight: 500;">Booking Fee ${['confirmed', 'completed', 'inProgress'].includes(booking.status) ? '(Paid)' : '(To Pay)'}</span>
+      ${isPaidStatus && bookingFee > 0 ? `
+        <div style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--gray-300); color: #2e7d32;">
+          <span style="font-weight: 500;">Booking Fee (Paid)</span>
           <span style="font-weight: 600;">- ${formatCurrency(bookingFee)}</span>
         </div>
       ` : ''}
@@ -5477,22 +5498,19 @@ async function openRevenueDetailsModal() {
   let totalRevenue = 0;
   let totalPackages = 0;
   let totalAddOns = 0;
-  let totalServices = 0;
   let totalBookingFees = 0;
 
   const bookingDetails = revenueBookings.map(booking => {
     const cost = booking.cost || {};
     const packagePrice = parseFloat(cost.packagePrice) || 0;
     const addOnsTotal = (booking.addOns || []).reduce((sum, addon) => sum + (parseFloat(addon.price) || 0), 0);
-    const servicesTotal = (cost.services || []).reduce((sum, service) => sum + (parseFloat(service.price) || 0), 0);
     const bookingFee = parseFloat(cost.bookingFee) || 100;
     // Use cost.totalAmount if available, otherwise calculate from components
-    const totalPrice = parseFloat(cost.totalAmount) || parseFloat(booking.totalPrice) || (packagePrice + addOnsTotal + servicesTotal);
+    const totalPrice = parseFloat(cost.totalAmount) || parseFloat(booking.totalPrice) || (packagePrice + addOnsTotal);
 
     totalRevenue += totalPrice;
     totalPackages += packagePrice;
     totalAddOns += addOnsTotal;
-    totalServices += servicesTotal;
     totalBookingFees += bookingFee;
 
     return {
@@ -5502,7 +5520,6 @@ async function openRevenueDetailsModal() {
       package: booking.packageName || '—',
       packagePrice,
       addOnsTotal,
-      servicesTotal,
       bookingFee,
       totalPrice,
       date: booking.date,
@@ -5520,17 +5537,13 @@ async function openRevenueDetailsModal() {
           <div style="color: #2e7d32; font-size: 0.9rem; font-weight: 600;">Total Revenue</div>
           <div style="color: #2e7d32; font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalRevenue)}</div>
         </div>
-        <div style="background: #e3f2fd; padding: 1rem; border-radius: 0.5rem; border-left: 4px solid #1976d2;">
-          <div style="color: #1565c0; font-size: 0.9rem; font-weight: 600;">Packages</div>
-          <div style="color: #1565c0; font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalPackages)}</div>
+        <div style="background: var(--gray-100); padding: 1rem; border-radius: 0.5rem; border-left: 4px solid var(--gray-900);">
+          <div style="color: var(--gray-900); font-size: 0.9rem; font-weight: 600;">Packages</div>
+          <div style="color: var(--gray-900); font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalPackages)}</div>
         </div>
-        <div style="background: #fff3e0; padding: 1rem; border-radius: 0.5rem; border-left: 4px solid #f57c00;">
-          <div style="color: #e65100; font-size: 0.9rem; font-weight: 600;">Add-ons</div>
-          <div style="color: #e65100; font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalAddOns)}</div>
-        </div>
-        <div style="background: #f3e5f5; padding: 1rem; border-radius: 0.5rem; border-left: 4px solid #7b1fa2;">
-          <div style="color: #6a1b9a; font-size: 0.9rem; font-weight: 600;">Services</div>
-          <div style="color: #6a1b9a; font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalServices)}</div>
+        <div style="background: var(--gray-50); padding: 1rem; border-radius: 0.5rem; border-left: 4px solid var(--gray-700);">
+          <div style="color: var(--gray-700); font-size: 0.9rem; font-weight: 600;">Add-ons</div>
+          <div style="color: var(--gray-700); font-size: 1.8rem; font-weight: 700; margin-top: 0.5rem;">${formatCurrency(totalAddOns)}</div>
         </div>
         <div style="background: #e8f5e9; padding: 1rem; border-radius: 0.5rem; border-left: 4px solid #2e7d32;">
           <div style="color: #2e7d32; font-size: 0.9rem; font-weight: 600;">Booking Fees (Collected)</div>
@@ -5538,28 +5551,28 @@ async function openRevenueDetailsModal() {
         </div>
       </div>
 
-      <!-- Detailed Table -->
-      <div style="border-top: 2px solid var(--gray-200); padding-top: 1.5rem; margin-bottom: 1.5rem;">
+      <!-- Detailed Table with Black & White Striped Theme -->
+      <div style="border-top: 2px solid var(--gray-900); padding-top: 1.5rem; margin-bottom: 1.5rem;">
         <h3 style="margin-bottom: 1rem; color: var(--gray-900);">Booking Breakdown</h3>
         <div style="overflow-x: auto;">
           <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
             <thead>
-              <tr style="background: var(--gray-100); border-bottom: 2px solid var(--gray-300);">
+              <tr style="background: var(--gray-900); color: white;">
                 <th style="padding: 0.75rem; text-align: left; font-weight: 600;">Booking ID</th>
                 <th style="padding: 0.75rem; text-align: left; font-weight: 600;">Customer</th>
                 <th style="padding: 0.75rem; text-align: left; font-weight: 600;">Pet</th>
                 <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Package</th>
                 <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Add-ons</th>
-                <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Services</th>
                 <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Subtotal</th>
                 <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Booking Fee</th>
                 <th style="padding: 0.75rem; text-align: right; font-weight: 600;">Total</th>
               </tr>
             </thead>
             <tbody>
-              ${bookingDetails.map(b => {
-    const subtotal = b.packagePrice + b.addOnsTotal + b.servicesTotal;
-    return `<tr style="border-bottom: 1px solid var(--gray-200);"><td style="padding: 0.75rem; font-weight: 600; color: #2e7d32;">${escapeHtml(b.id)}</td><td style="padding: 0.75rem;">${escapeHtml(b.customer)}</td><td style="padding: 0.75rem;">${escapeHtml(b.pet)}</td><td style="padding: 0.75rem; text-align: right;">${formatCurrency(b.packagePrice)}</td><td style="padding: 0.75rem; text-align: right; color: #f57c00; font-weight: 600;">${formatCurrency(b.addOnsTotal)}</td><td style="padding: 0.75rem; text-align: right;">${formatCurrency(b.servicesTotal)}</td><td style="padding: 0.75rem; text-align: right; font-weight: 600;">${formatCurrency(subtotal)}</td><td style="padding: 0.75rem; text-align: right; color: #dc3545; font-weight: 600;">-${formatCurrency(b.bookingFee)}</td><td style="padding: 0.75rem; text-align: right; font-weight: 700; color: #2e7d32;">${formatCurrency(b.totalPrice)}</td></tr>`;
+              ${bookingDetails.map((b, idx) => {
+    const subtotal = b.packagePrice + b.addOnsTotal;
+    const rowBg = idx % 2 === 0 ? 'background: white;' : 'background: var(--gray-100);';
+    return `<tr style="${rowBg} border-bottom: 1px solid var(--gray-300);"><td style="padding: 0.75rem; font-weight: 600; color: var(--gray-900);">${escapeHtml(b.id)}</td><td style="padding: 0.75rem;">${escapeHtml(b.customer)}</td><td style="padding: 0.75rem;">${escapeHtml(b.pet)}</td><td style="padding: 0.75rem; text-align: right;">${formatCurrency(b.packagePrice)}</td><td style="padding: 0.75rem; text-align: right; color: #f57c00; font-weight: 600;">${formatCurrency(b.addOnsTotal)}</td><td style="padding: 0.75rem; text-align: right; font-weight: 600;">${formatCurrency(subtotal)}</td><td style="padding: 0.75rem; text-align: right; color: #dc3545; font-weight: 600;">-${formatCurrency(b.bookingFee)}</td><td style="padding: 0.75rem; text-align: right; font-weight: 700; color: #2e7d32;">${formatCurrency(b.totalPrice)}</td></tr>`;
   }).join('')}
             </tbody>
           </table>

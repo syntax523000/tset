@@ -1026,8 +1026,14 @@ async function getPublicReviewEntries(limit = 8) {
     return [];
   }
 
+  // Filter bookings that have before/after images AND are marked as public by customer
+  // OR are featured by admin (isFeatured)
   const entries = bookings
-    .filter(booking => booking.beforeImage && booking.afterImage)
+    .filter(booking => {
+      const hasImages = booking.beforeImage && booking.afterImage;
+      const isPublic = booking.isPublicGallery === true || booking.isFeatured === true;
+      return hasImages && isPublic;
+    })
     .map(booking => {
       // Build service description from package and single services
       let serviceDescription = booking.packageName || 'Custom Service';
@@ -1751,7 +1757,103 @@ function initMobileDrawer() {
 // Initialize drawer on page load
 document.addEventListener('DOMContentLoaded', function () {
   initMobileDrawer();
+  // Update navigation based on login status
+  updateNavigationForUser();
 });
+
+/**
+ * Update navigation links based on user login status and role
+ * Shows Dashboard link (role-based) and Logout when logged in
+ * Shows Login when not logged in
+ */
+async function updateNavigationForUser() {
+  try {
+    let user = null;
+    if (typeof getCurrentUser === 'function') {
+      user = await getCurrentUser();
+    }
+
+    const navLinks = document.querySelector('.nav-links');
+    const mobileDrawerLinks = document.querySelector('.mobile-drawer-links');
+
+    if (!navLinks && !mobileDrawerLinks) return;
+
+    // Determine dashboard URL based on role
+    let dashboardUrl = 'customer-dashboard.html';
+    let dashboardLabel = 'Dashboard';
+    
+    if (user) {
+      const role = (user.role || '').toLowerCase();
+      if (role === 'admin') {
+        dashboardUrl = 'admin-dashboard.html';
+        dashboardLabel = 'Admin Dashboard';
+      } else if (role === 'groomer' || role === 'groomers' || role === 'staff') {
+        dashboardUrl = 'groomer-dashboard.html';
+        dashboardLabel = 'Groomer Dashboard';
+      } else {
+        dashboardUrl = 'customer-dashboard.html';
+        dashboardLabel = 'My Dashboard';
+      }
+    }
+
+    // Update desktop nav
+    if (navLinks) {
+      const loginLink = navLinks.querySelector('a[href="login.html"]');
+      const existingDashboardLink = navLinks.querySelector('a[href*="dashboard.html"]');
+      const existingLogoutLink = navLinks.querySelector('a[onclick*="logout"]');
+
+      if (user) {
+        // User is logged in - show Dashboard and Logout
+        if (loginLink) {
+          loginLink.href = dashboardUrl;
+          loginLink.textContent = dashboardLabel;
+        }
+        // Add logout if not exists
+        if (!existingLogoutLink && loginLink) {
+          const logoutLi = document.createElement('li');
+          logoutLi.innerHTML = '<a href="#" onclick="logout(event)">Logout</a>';
+          loginLink.parentElement.insertAdjacentElement('afterend', logoutLi);
+        }
+      } else {
+        // User not logged in - show Login
+        if (existingDashboardLink && existingDashboardLink.href.includes('dashboard')) {
+          existingDashboardLink.href = 'login.html';
+          existingDashboardLink.textContent = 'Login';
+        }
+      }
+    }
+
+    // Update mobile drawer nav
+    if (mobileDrawerLinks) {
+      const mobileLoginLink = mobileDrawerLinks.querySelector('a[href="login.html"]');
+      const mobileExistingDashboardLink = mobileDrawerLinks.querySelector('a[href*="dashboard.html"]');
+      const mobileExistingLogoutLink = mobileDrawerLinks.querySelector('a[onclick*="logout"]');
+
+      if (user) {
+        // User is logged in - show Dashboard and Logout
+        if (mobileLoginLink) {
+          mobileLoginLink.href = dashboardUrl;
+          mobileLoginLink.textContent = dashboardLabel;
+        }
+        // Add logout if not exists
+        if (!mobileExistingLogoutLink && mobileLoginLink) {
+          const logoutLi = document.createElement('li');
+          logoutLi.innerHTML = '<a href="#" onclick="logout(event)">Logout</a>';
+          mobileLoginLink.parentElement.insertAdjacentElement('afterend', logoutLi);
+        }
+      } else {
+        // User not logged in - show Login
+        if (mobileExistingDashboardLink && mobileExistingDashboardLink.href.includes('dashboard')) {
+          mobileExistingDashboardLink.href = 'login.html';
+          mobileExistingDashboardLink.textContent = 'Login';
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('updateNavigationForUser failed:', e);
+  }
+}
+window.updateNavigationForUser = updateNavigationForUser;
 window.getCustomerProfile = getCustomerProfile;
 window.saveCustomerProfile = saveCustomerProfile;
 window.getCustomerWarningInfo = getCustomerWarningInfo;

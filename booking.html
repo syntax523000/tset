@@ -466,10 +466,14 @@
                         </div>
                       </div>
                     </div>
-                    <label class="toggle-chip">
-                      <input type="checkbox" id="saveProfileToggle" checked>
-                      <span>Save these details for faster booking next time</span>
-                    </label>
+                    <!-- Save Profile Toggle - visible only for logged in users -->
+                    <div id="saveProfileSection" style="display: none; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--gray-200);">
+                      <label class="toggle-chip" style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer;">
+                        <input type="checkbox" id="saveProfileToggle" checked>
+                        <span>💾 Save these details for faster booking next time</span>
+                      </label>
+                      <p style="font-size: 0.8rem; color: var(--gray-500); margin-top: 0.5rem;">Your profile will be saved so you can use "Load Saved Profile" on your next visit.</p>
+                    </div>
                 </div>
 
                 <!-- <section id="preferred-cut-section" class="card">
@@ -658,22 +662,39 @@
         const mainNav = document.getElementById('mainNavLinks');
         const mobileNav = document.getElementById('mobileNavLinks');
         if (!mainNav || !mobileNav) return;
+        
         if (user) {
-          mainNav.innerHTML = '<li><a href="customer-dashboard.html">Dashboard</a></li>' +
+          // Determine dashboard URL based on role
+          let dashboardUrl = 'customer-dashboard.html';
+          let dashboardLabel = 'My Dashboard';
+          const role = (user.role || '').toLowerCase();
+          if (role === 'admin') {
+            dashboardUrl = 'admin-dashboard.html';
+            dashboardLabel = 'Admin Dashboard';
+          } else if (role === 'groomer' || role === 'groomers' || role === 'staff') {
+            dashboardUrl = 'groomer-dashboard.html';
+            dashboardLabel = 'Groomer Dashboard';
+          }
+          
+          mainNav.innerHTML = '<li><a href="index.html">Home</a></li>' +
+            '<li><a href="services.html">Services</a></li>' +
+            '<li><a href="reviews.html">Reviews</a></li>' +
+            '<li><a href="' + dashboardUrl + '">' + dashboardLabel + '</a></li>' +
             '<li><a href="#" onclick="logout(event)">Logout</a></li>';
-          mobileNav.innerHTML = '<li><a href="customer-dashboard.html">Dashboard</a></li>' +
+          mobileNav.innerHTML = '<li><a href="index.html">Home</a></li>' +
+            '<li><a href="services.html">Services</a></li>' +
+            '<li><a href="reviews.html">Reviews</a></li>' +
+            '<li><a href="' + dashboardUrl + '">' + dashboardLabel + '</a></li>' +
             '<li><a href="#" onclick="logout(event)">Logout</a></li>';
         } else {
-          mainNav.innerHTML = '<li><a href="public/index.html">Home</a></li>' +
-            '<li><a href="public/services.html">Services</a></li>' +
-            '<li><a href="public/reviews.html">Reviews</a></li>' +
-            '<li><a href="public/login.html">Login</a></li>' +
-            '<li><a href="#" onclick="handleBookNow()" class="btn btn-primary" style="background:#000;color:#fff;border:2px solid #000;">Book Now</a></li>';
-          mobileNav.innerHTML = '<li><a href="public/index.html">Home</a></li>' +
-            '<li><a href="public/services.html">Services</a></li>' +
-            '<li><a href="public/reviews.html">Reviews</a></li>' +
-            '<li><a href="public/login.html">Login</a></li>' +
-            '<li><a href="#" onclick="handleBookNow()">Book Now</a></li>';
+          mainNav.innerHTML = '<li><a href="index.html">Home</a></li>' +
+            '<li><a href="services.html">Services</a></li>' +
+            '<li><a href="reviews.html">Reviews</a></li>' +
+            '<li><a href="login.html">Login</a></li>';
+          mobileNav.innerHTML = '<li><a href="index.html">Home</a></li>' +
+            '<li><a href="services.html">Services</a></li>' +
+            '<li><a href="reviews.html">Reviews</a></li>' +
+            '<li><a href="login.html">Login</a></li>';
         }
       }
       renderNav();
